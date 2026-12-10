@@ -1,5 +1,5 @@
 import {
-  addDoc, collection, deleteDoc, doc, onSnapshot, orderBy, query, serverTimestamp, type Timestamp, updateDoc, writeBatch,
+  collection, deleteDoc, doc, onSnapshot, orderBy, query, serverTimestamp, setDoc, type Timestamp, updateDoc, writeBatch,
 } from 'firebase/firestore'
 import type { Book } from './books'
 import { db } from './firebase'
@@ -21,8 +21,12 @@ export function watchBooks(uid: string, onChange: (books: Book[]) => void, onErr
   )
 }
 
-export const addBook = (uid: string, book: NewBook) =>
-  addDoc(booksOf(uid), { ...book, createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
+/** Puts the book on the shelf right away (local cache) and returns its id; `saved` settles once the server has it. */
+export function addBook(uid: string, book: NewBook) {
+  const ref = doc(booksOf(uid))
+  const saved = setDoc(ref, { ...book, createdAt: serverTimestamp(), updatedAt: serverTimestamp() })
+  return { id: ref.id, saved }
+}
 
 export const updateBook = (uid: string, id: string, patch: Partial<NewBook>) =>
   updateDoc(doc(db!, 'users', uid, 'books', id), { ...patch, updatedAt: serverTimestamp() })

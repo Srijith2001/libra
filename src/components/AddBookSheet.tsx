@@ -27,7 +27,7 @@ export default function AddBookSheet({ uid, books, onClose, onAdded }: {
   uid: string
   books: Book[]
   onClose: () => void
-  onAdded: (id: string, title: string) => void
+  onAdded: (id: string, title: string, saved: Promise<void>) => void
 }) {
   const [tab, setTab] = useState<Tab>('search')
   const [draft, setDraft] = useState<Draft | null>(null)
@@ -81,12 +81,12 @@ export default function AddBookSheet({ uid, books, onClose, onAdded }: {
               try {
                 const spineColor = await spineColorFromCover(d.coverUrl, d.title + d.author)
                 const fonts: Book['font'][] = ['serif', 'sans', 'condensed']
-                const ref = await addBook(uid, {
+                const { id, saved } = addBook(uid, {
                   title: d.title.trim(), author: d.author.trim(), pages: Math.max(24, Math.min(3000, Number(d.pages) || 320)),
                   format: d.format!, genre: d.genre, spineColor, textColor: inkFor(spineColor),
                   font: fonts[d.title.length % 3], isbn: d.isbn, year: d.year, coverUrl: d.coverUrl, status: d.status,
                 })
-                onAdded(ref.id, d.title)
+                onAdded(id, d.title, saved)
               } catch (e) {
                 setBusy('')
                 setError('Couldn’t save: ' + (e as Error).message)

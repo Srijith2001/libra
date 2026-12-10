@@ -52,7 +52,8 @@ export default function App() {
   }
 
   const select = useCallback((b: Book) => { setSelectedId(b.id); setPanel(null); setFocus({ id: b.id, key: Date.now() }) }, [])
-  const onAdded = useCallback((id: string, title: string) => {
+  const onAdded = useCallback((id: string, title: string, saved: Promise<void>) => {
+    saved.catch((e) => setToast(`Couldn’t save “${title}”: ${e.message}`))
     setPanel(null)
     setSelectedId(id)
     setFocus({ id, key: Date.now() })

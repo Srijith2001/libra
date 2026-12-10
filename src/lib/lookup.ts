@@ -94,6 +94,18 @@ function fromGoogle(item: GBItem): Found | null {
   }
 }
 
+/** Open Library's cover for an ISBN, if it has one (`default=false` makes a missing cover a 404). */
+function coverByIsbn(isbn: string): Promise<string | undefined> {
+  const url = `https://covers.openlibrary.org/b/isbn/${isbn}-M.jpg?default=false`
+  return new Promise((resolve) => {
+    const img = new Image()
+    const t = setTimeout(() => resolve(undefined), 5000)
+    img.onload = () => { clearTimeout(t); resolve(img.naturalWidth > 1 ? url : undefined) }
+    img.onerror = () => { clearTimeout(t); resolve(undefined) }
+    img.src = url
+  })
+}
+
 /** Looks a book up by ISBN: Open Library first (it has formats), then Google Books. */
 export async function lookupIsbn(raw: string): Promise<Found | null> {
   const isbn = normalizeIsbn(raw)
@@ -107,7 +119,7 @@ export async function lookupIsbn(raw: string): Promise<Found | null> {
     const cover = ed.covers?.find((c) => c > 0) ?? work?.covers?.find((c) => c > 0)
     return {
       key: 'ol-' + isbn, title: ed.title, author: author?.name ?? '', pages: ed.number_of_pages, year: yearOf(ed.publish_date),
-      isbn, coverUrl: cover ? `https://covers.openlibrary.org/b/id/${cover}-M.jpg` : undefined,
+      isbn, coverUrl: cover ? `https://covers.openlibrary.org/b/id/${cover}-M.jpg` : await coverByIsbn(isbn),
       genre: guessGenre([...(ed.subjects ?? []), ...(work?.subjects ?? [])]), format: guessFormat(ed.physical_format),
       source: 'Open Library',
     }
