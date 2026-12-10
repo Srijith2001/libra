@@ -1,0 +1,19 @@
+:root { color-scheme: dark; font-family: Inter, system-ui, sans-serif; color: #F3E9DA; background: #05070C; }
+* { box-sizing: border-box; }
+html, body, #root { margin: 0; height: 100%; overflow: hidden; }
+.app { position: fixed; inset: 0; touch-action: none; }
+.hud-top { position: absolute; top: 0; left: 0; right: 0; padding: max(20px, env(safe-area-inset-top)) 20px 40px; pointer-events: none;
+  background: linear-gradient(#05070C 40%, rgba(5, 7, 12, 0)); }
+.hud-top h1 { margin: 0; font-family: Fraunces, Georgia, serif; font-weight: 600; font-size: 28px; }
+.hud-top p { margin: 4px 0 0; font-size: 13px; color: #C9BBA6; }
+.hint { position: absolute; bottom: 104px; left: 0; right: 0; margin: 0; text-align: center; font-size: 12px; color: #C9BBA6; pointer-events: none; }
+.hud-bottom { position: absolute; bottom: max(28px, env(safe-area-inset-bottom)); left: 0; right: 0; display: flex; justify-content: center; }
+.primary { height: 56px; padding: 0 26px; border: 0; border-radius: 28px; background: #E9A84B; color: #1A120D; font: 600 16px Inter, sans-serif;
+  box-shadow: 0 0 28px rgba(233, 168, 75, 0.45); cursor: pointer; }
+.primary:disabled { opacity: 0.6; cursor: default; }
+.card { position: absolute; left: 16px; right: 16px; bottom: 100px; max-width: 420px; margin: 0 auto; padding: 18px 20px; border-radius: 16px;
+  background: #F6EEE2; color: #2B1F18; box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5); }
+.card h2 { margin: 0 32px 4px 0; font-family: Fraunces, Georgia, serif; font-size: 22px; }
+.card p { margin: 0; font-size: 14px; color: #6B5545; }
+.card .meta { margin-top: 6px; font-size: 13px; }
+.close { position: absolute; top: 8px; right: 8px; width: 44px; height: 44px; border: 0; border-radius: 22px; background: #EADFCD; color: #2B1F18; font-size: 22px; cursor: pointer; }
