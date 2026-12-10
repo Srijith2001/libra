@@ -1,6 +1,8 @@
 /** Physical book formats. Sizes are in inches. */
 export type Format = 'hardcover' | 'cloth' | 'paperback' | 'mass-market'
 
+export type ReadStatus = 'unread' | 'reading' | 'read'
+
 export interface Book {
   id: string
   title: string
@@ -11,7 +13,24 @@ export interface Book {
   spineColor: string
   textColor?: string
   font?: 'sans' | 'serif' | 'condensed'
+  isbn?: string
+  year?: number
+  coverUrl?: string
+  status?: ReadStatus
+  notes?: string
+  /** Manual position from Arrange mode (lower comes first). */
+  order?: number
+  createdAt?: number
 }
+
+export const FORMAT_LABEL: Record<Format, string> = {
+  hardcover: 'Hardcover', cloth: 'Clothbound', paperback: 'Paperback', 'mass-market': 'Pocket paperback',
+}
+
+export const GENRES = [
+  'Fiction', 'Sci-fi', 'Fantasy', 'Mystery', 'Classics', 'Poetry', 'History', 'Biography', 'Science',
+  'Philosophy', 'Business', 'Self-help', 'Children', 'Comics', 'Religion', 'Art', 'Travel', 'Cooking', 'Unsorted',
+]
 
 const HEIGHTS: Record<Format, number[]> = {
   'mass-market': [6.9],

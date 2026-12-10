@@ -3,11 +3,19 @@ import { defineConfig } from 'vite'
 import { VitePWA } from 'vite-plugin-pwa'
 
 export default defineConfig({
+  build: { chunkSizeWarningLimit: 1100 },
   plugins: [
     react(),
     VitePWA({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg'],
+      workbox: {
+        // The barcode reader (about 1 MB) is only fetched when someone scans, then kept for offline use.
+        globPatterns: ['**/*.{js,css,html,svg,png,woff,woff2}'],
+        runtimeCaching: [
+          { urlPattern: /\.wasm$/, handler: 'CacheFirst', options: { cacheName: 'wasm' } },
+        ],
+      },
       manifest: {
         name: 'Libra',
         short_name: 'Libra',

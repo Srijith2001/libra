@@ -1,53 +1,130 @@
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth'
-import { useEffect, useState } from 'react'
-import { type Book, bookSize, SAMPLE_BOOKS } from './lib/books'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import ArrangePanel from './components/ArrangePanel'
+import BookCard from './components/BookCard'
+import { type Book, SAMPLE_BOOKS } from './lib/books'
 import { auth, firebaseReady, googleProvider } from './lib/firebase'
-import { watchBooks } from './lib/library'
-import { LibraryScene } from './scene/LibraryScene'
+import { removeBook, saveOrder, updateBook, watchBooks } from './lib/library'
+import { type Arrangement, arrangeBooks, DEFAULT_ARRANGEMENT } from './scene/layout'
 
-const FORMAT_LABEL: Record<Book['format'], string> = {
-  hardcover: 'Hardcover', cloth: 'Clothbound hardcover', paperback: 'Paperback', 'mass-market': 'Pocket paperback',
+const LibraryScene = lazy(() => import('./scene/LibraryScene'))
+const AddBookSheet = lazy(() => import('./components/AddBookSheet'))
+
+const ARRANGE_KEY = 'libra.arrangement'
+const loadArrangement = (): Arrangement => {
+  try { return { ...DEFAULT_ARRANGEMENT, ...JSON.parse(localStorage.getItem(ARRANGE_KEY) ?? '{}') } } catch { return DEFAULT_ARRANGEMENT }
 }
 
 export default function App() {
   const [user, setUser] = useState<User | null>(null)
+  const [authReady, setAuthReady] = useState(!auth)
   const [myBooks, setMyBooks] = useState<Book[] | null>(null)
-  useEffect(() => (auth ? onAuthStateChanged(auth, setUser) : undefined), [])
+  const [selectedId, setSelectedId] = useState<string | null>(null)
+  const [focus, setFocus] = useState<{ id: string; key: number } | null>(null)
+  const [panel, setPanel] = useState<'add' | 'arrange' | null>(null)
+  const [arrangement, setArrangement] = useState<Arrangement>(loadArrangement)
+  const [toast, setToast] = useState('')
+
+  useEffect(() => (auth ? onAuthStateChanged(auth, (u) => { setUser(u); setAuthReady(true) }) : undefined), [])
   useEffect(() => {
     if (!user) { setMyBooks(null); return }
-    return watchBooks(user.uid, setMyBooks)
+    return watchBooks(user.uid, setMyBooks, (e) => setToast('Sync problem: ' + e.message))
   }, [user])
+  useEffect(() => { localStorage.setItem(ARRANGE_KEY, JSON.stringify(arrangement)) }, [arrangement])
+  useEffect(() => {
+    if (!toast) return
+    const t = setTimeout(() => setToast(''), 3500)
+    return () => clearTimeout(t)
+  }, [toast])
+
   // Until you sign in (or while your library is empty) the shelves show sample books.
   const showingSamples = !myBooks || myBooks.length === 0
   const books = showingSamples ? SAMPLE_BOOKS : myBooks
-  const [selected, setSelected] = useState<Book | null>(null)
-  const genres = new Set(books.map((b) => b.genre)).size
+  const selected = books.find((b) => b.id === selectedId) ?? null
+  const genres = useMemo(() => new Set(books.map((b) => b.genre)).size, [books])
+
+  const signIn = async () => {
+    if (!auth) return
+    try { await signInWithPopup(auth, googleProvider) } catch (e) {
+      const code = (e as { code?: string }).code
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') setToast('Sign-in failed: ' + (e as Error).message)
+    }
+  }
+
+  const select = useCallback((b: Book) => { setSelectedId(b.id); setPanel(null); setFocus({ id: b.id, key: Date.now() }) }, [])
+  const onAdded = useCallback((id: string, title: string) => {
+    setPanel(null)
+    setSelectedId(id)
+    setFocus({ id, key: Date.now() })
+    setToast(`“${title}” is on your shelf`)
+  }, [])
+
+  const change = (patch: Partial<Book>) => {
+    if (!user || !selected) return
+    updateBook(user.uid, selected.id, patch).catch((e) => setToast('Couldn’t save: ' + e.message))
+    if (patch.genre && arrangement.groupBy === 'genre') setFocus({ id: selected.id, key: Date.now() })
+  }
+
+  const move = (dir: -1 | 1) => {
+    if (!user || !selected) return
+    const group = arrangeBooks(books, arrangement).find(([, list]) => list.some((b) => b.id === selected.id))
+    if (!group) return
+    const ids = group[1].map((b) => b.id)
+    const i = ids.indexOf(selected.id)
+    const j = i + dir
+    if (j < 0 || j >= ids.length) { setToast(dir < 0 ? 'Already first on this shelf' : 'Already last on this shelf'); return }
+    ;[ids[i], ids[j]] = [ids[j], ids[i]]
+    if (arrangement.sortBy !== 'custom') setArrangement({ ...arrangement, sortBy: 'custom' })
+    saveOrder(user.uid, ids).catch((e) => setToast('Couldn’t save: ' + e.message))
+  }
+
+  const remove = () => {
+    if (!user || !selected) return
+    const title = selected.title
+    setSelectedId(null)
+    removeBook(user.uid, selected.id).then(() => setToast(`Removed “${title}”`)).catch((e) => setToast('Couldn’t remove: ' + e.message))
+  }
+
   return (
     <div className="app">
-      <LibraryScene books={books} onSelect={setSelected} />
+      <Suspense fallback={<div className="loading">Opening the library…</div>}>
+        <LibraryScene books={books} arrangement={arrangement} selectedId={selectedId ?? undefined} focusId={focus}
+          onSelect={select} onMiss={() => setSelectedId(null)} />
+      </Suspense>
       <header className="hud-top">
-        <h1>My Library</h1>
-        <p>{books.length} books · {genres} genres{showingSamples ? ' · sample books' : ''}</p>
+        <h1>{user ? 'My Library' : 'Libra'}</h1>
+        <p>{showingSamples ? 'Sample shelves · ' : ''}{books.length} book{books.length === 1 ? '' : 's'} · {genres} genre{genres === 1 ? '' : 's'}</p>
       </header>
-      {firebaseReady && auth && (
-        <button className="account" type="button" onClick={() => { if (!auth) return; if (user) signOut(auth); else signInWithPopup(auth, googleProvider) }}>
+      {firebaseReady && auth && authReady && (
+        <button className="account" type="button" onClick={() => (user ? signOut(auth!) : signIn())}>
           {user ? 'Sign out' : 'Sign in'}
         </button>
       )}
-      <p className="hint">Drag to look around · Tap a book</p>
+      {!selected && !panel && <p className="hint">Drag to look around · Scroll or pinch to zoom · Tap a book</p>}
       <footer className="hud-bottom">
-        <button className="primary" type="button" disabled title="Coming in the next step">+ Add book</button>
+        <button className="ghost" type="button" onClick={() => { setPanel(panel === 'arrange' ? null : 'arrange'); setSelectedId(null) }}>Arrange</button>
+        <button className="primary" type="button" onClick={() => { setSelectedId(null); setPanel('add') }}>+ Add book</button>
       </footer>
       {selected && (
-        <aside className="card" aria-live="polite">
-          <button className="close" type="button" aria-label="Close" onClick={() => setSelected(null)}>×</button>
-          <h2>{selected.title}</h2>
-          <p>{selected.author} · {selected.genre}</p>
-          <p className="meta">
-            {FORMAT_LABEL[selected.format]} · {selected.pages} pages · {bookSize(selected).height} in tall
-          </p>
-        </aside>
+        <BookCard book={selected} editable={!!user && !showingSamples} onClose={() => setSelectedId(null)}
+          onChange={change} onMove={move} onRemove={remove} />
       )}
+      {panel === 'arrange' && <ArrangePanel value={arrangement} onChange={setArrangement} onClose={() => setPanel(null)} />}
+      {panel === 'add' && (user ? (
+        <Suspense fallback={null}>
+          <AddBookSheet uid={user.uid} books={myBooks ?? []} onClose={() => setPanel(null)} onAdded={onAdded} />
+        </Suspense>
+      ) : (
+        <div className="sheet-backdrop" onClick={() => setPanel(null)}>
+          <section className="sheet signin" role="dialog" aria-modal="true" onClick={(e) => e.stopPropagation()}>
+            <button className="close" type="button" aria-label="Close" onClick={() => setPanel(null)}>×</button>
+            <h2>Start your library</h2>
+            <p>Sign in so your books are saved and stay in sync on your phone and computer.</p>
+            <button className="primary wide" type="button" disabled={!auth} onClick={async () => { await signIn(); }}>Continue with Google</button>
+          </section>
+        </div>
+      ))}
+      {toast && <div className="toast" role="status">{toast}</div>}
     </div>
   )
 }

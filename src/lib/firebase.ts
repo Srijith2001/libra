@@ -19,5 +19,7 @@ export const googleProvider = new GoogleAuthProvider()
 
 // Offline cache: shelves load instantly and keep working without a connection, then sync.
 export const db = app
-  ? initializeFirestore(app, { localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) })
+  ? initializeFirestore(app, {
+      ignoreUndefinedProperties: true,
+      localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }) })
   : null
