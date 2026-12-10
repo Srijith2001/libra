@@ -9,8 +9,8 @@ export default defineConfig({
       registerType: 'autoUpdate',
       includeAssets: ['favicon.svg'],
       manifest: {
-        name: 'Library',
-        short_name: 'Library',
+        name: 'Libra',
+        short_name: 'Libra',
         description: 'Your books on floating shelves that grow around you.',
         theme_color: '#05070C',
         background_color: '#05070C',

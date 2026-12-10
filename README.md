@@ -1,4 +1,4 @@
-# Library
+# Libra
 
 Your books on floating shelves that grow around you. A React + React Three Fiber web app, installable as a PWA.
 
