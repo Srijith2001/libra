@@ -25,10 +25,16 @@ function BookMesh({ placed, onSelect, selected }: { placed: PlacedBook; onSelect
     if (!m) return
     const goal = baseZ + (selected ? 2.2 : 0)
     m.position.z += (goal - m.position.z) * Math.min(1, dt * 8)
+    // A soft amber pulse marks the book you picked or searched for.
+    const glow = selected ? 0.25 + 0.2 * Math.sin(performance.now() / 260) : 0
+    for (const mat of [materials[0], materials[4]] as THREE.MeshStandardMaterial[]) {
+      if (Math.abs(mat.emissiveIntensity - glow) > 0.001) mat.emissiveIntensity = glow
+    }
   })
   const materials = useMemo(() => {
-    const cover = new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: book.format === 'cloth' ? 0.95 : 0.45 })
-    const spine = new THREE.MeshStandardMaterial({ map: spineTexture(book), roughness: book.format === 'cloth' ? 0.95 : 0.45 })
+    const rough = book.format === 'cloth' ? 0.95 : 0.45
+    const cover = new THREE.MeshStandardMaterial({ color: book.spineColor, roughness: rough, emissive: '#E9A84B', emissiveIntensity: 0 })
+    const spine = new THREE.MeshStandardMaterial({ map: spineTexture(book), roughness: rough, emissive: '#E9A84B', emissiveIntensity: 0 })
     // Box faces: +x, -x, +y (top), -y, +z (spine, facing you), -z (fore-edge)
     return [cover, cover, PAGE, PAGE, spine, PAGE]
   }, [book])
@@ -120,10 +126,13 @@ const POLAR_MIN = Math.PI * 0.2
 const POLAR_MAX = Math.PI * 0.8
 
 /** Turns you smoothly towards a shelf (when you pick a book or a new one lands), and eases the lens. */
-function CameraRig({ controls, focus, fovRef }: {
+export interface CameraApi { turn: (dAz: number, dPolar: number) => void; zoom: (factor: number) => void; recenter: () => void }
+
+function CameraRig({ controls, focus, fovRef, apiRef }: {
   controls: RefObject<OrbitControlsImpl | null>
-  focus: { angle: number; tier: number; key: number } | null
+  focus: { angle: number; tier: number; key: number; zoom: boolean } | null
   fovRef: RefObject<number>
+  apiRef?: RefObject<CameraApi | null>
 }) {
   const { camera } = useThree()
   const goal = useRef<{ az: number; polar: number } | null>(null)
@@ -132,7 +141,30 @@ function CameraRig({ controls, focus, fovRef }: {
     const y = focus.tier * TIER_SPACING + 4
     const polar = Math.min(POLAR_MAX, Math.max(POLAR_MIN, Math.acos(-y / Math.hypot(y, RING_RADIUS))))
     goal.current = { az: focus.angle, polar }
-  }, [focus])
+    if (focus.zoom) fovRef.current = 30 // close enough to read the spines on that rack
+  }, [focus, fovRef])
+  useEffect(() => {
+    // Grabbing the view yourself cancels any turn in progress.
+    const c = controls.current
+    const stop = () => { goal.current = null }
+    c?.addEventListener('start', stop)
+    return () => c?.removeEventListener('start', stop)
+  }, [controls])
+  useEffect(() => {
+    if (!apiRef) return
+    const clampFov = (v: number) => Math.min(MAX_FOV, Math.max(MIN_FOV, v))
+    apiRef.current = {
+      turn: (dAz, dPolar) => {
+        const c = controls.current
+        if (!c) return
+        const base = goal.current ?? { az: c.getAzimuthalAngle(), polar: c.getPolarAngle() }
+        goal.current = { az: base.az + dAz, polar: Math.min(POLAR_MAX, Math.max(POLAR_MIN, base.polar + dPolar)) }
+      },
+      zoom: (f) => { fovRef.current = clampFov(fovRef.current * f) },
+      recenter: () => { goal.current = { az: 0, polar: Math.PI / 2 }; fovRef.current = 62 },
+    }
+    return () => { apiRef.current = null }
+  }, [apiRef, controls, fovRef])
   useFrame((_, dt) => {
     const cam = camera as THREE.PerspectiveCamera
     if (Math.abs(cam.fov - fovRef.current) > 0.01) {
@@ -157,19 +189,20 @@ export interface SceneProps {
   books: Book[]
   arrangement: Arrangement
   selectedId?: string
-  focusId?: { id: string; key: number } | null
+  focusId?: { id: string; key: number; zoom?: boolean } | null
+  apiRef?: RefObject<CameraApi | null>
   onSelect: (b: Book) => void
   onMiss?: () => void
 }
 
-export default function LibraryScene({ books, arrangement, selectedId, focusId, onSelect, onMiss }: SceneProps) {
+export default function LibraryScene({ books, arrangement, selectedId, focusId, onSelect, onMiss, apiRef }: SceneProps) {
   const plans = useMemo(() => planShelves(books, arrangement), [books, arrangement])
   const controls = useRef<OrbitControlsImpl | null>(null)
   const fovRef = useRef(62)
   const focus = useMemo(() => {
     if (!focusId) return null
     const plan = plans.find((p) => p.books.some((b) => b.book.id === focusId.id))
-    return plan ? { angle: plan.slot.angle, tier: plan.slot.tier, key: focusId.key } : null
+    return plan ? { angle: plan.slot.angle, tier: plan.slot.tier, key: focusId.key, zoom: !!focusId.zoom } : null
   }, [focusId, plans])
   return (
     <Canvas camera={{ position: [0, 0, 0.1], fov: 62, near: 0.05, far: 300 }} dpr={[1, 2]} onPointerMissed={onMiss}>
@@ -188,7 +221,7 @@ export default function LibraryScene({ books, arrangement, selectedId, focusId, 
       ))}
       <OrbitControls ref={controls} target={[0, 0, 0]} enableZoom={false} enablePan={false} rotateSpeed={-0.35} minPolarAngle={POLAR_MIN} maxPolarAngle={POLAR_MAX} enableDamping />
       <LensZoom fovRef={fovRef} />
-      <CameraRig controls={controls} focus={focus} fovRef={fovRef} />
+      <CameraRig controls={controls} focus={focus} fovRef={fovRef} apiRef={apiRef} />
     </Canvas>
   )
 }

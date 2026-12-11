@@ -20,7 +20,7 @@ interface Draft {
 const blank = (): Draft => ({ title: '', author: '', pages: '', genre: 'Unsorted', format: null, status: 'unread' })
 const toDraft = (f: Found): Draft => ({
   title: f.title, author: f.author, pages: f.pages ? String(f.pages) : '', year: f.year, isbn: f.isbn,
-  coverUrl: f.coverUrl, genre: f.genre, format: f.format ?? null, status: 'unread',
+  coverUrl: f.coverUrl, genre: f.genre, format: f.format, status: 'unread',
 })
 
 export default function AddBookSheet({ uid, books, onClose, onAdded }: {
@@ -29,13 +29,47 @@ export default function AddBookSheet({ uid, books, onClose, onAdded }: {
   onClose: () => void
   onAdded: (id: string, title: string, saved: Promise<void>) => void
 }) {
-  const [tab, setTab] = useState<Tab>('search')
+  const [tab, setTab] = useState<Tab>('scan')
   const [draft, setDraft] = useState<Draft | null>(null)
   const [busy, setBusy] = useState('')
   const [error, setError] = useState('')
   const [results, setResults] = useState<Found[] | null>(null)
   const [query, setQuery] = useState('')
   const [isbn, setIsbn] = useState('')
+  const [scanned, setScanned] = useState<{ code: string; title: string; ok: boolean }[]>([])
+  const seen = useRef(new Set<string>())
+
+  /** Saves a found book straight to the shelf: everything (shelf, size, colour) is worked out, nothing to fill in. */
+  const save = async (d: Draft) => {
+    const spineColor = await spineColorFromCover(d.coverUrl, d.title + d.author)
+    const fonts: Book['font'][] = ['serif', 'sans', 'condensed']
+    return addBook(uid, {
+      title: d.title.trim(), author: d.author.trim(), pages: Math.max(24, Math.min(3000, Number(d.pages) || 320)),
+      format: d.format ?? 'paperback', genre: d.genre, spineColor, textColor: inkFor(spineColor),
+      font: fonts[d.title.length % 3], isbn: d.isbn, year: d.year, coverUrl: d.coverUrl, status: d.status,
+    })
+  }
+  const autoAdd = async (f: Found) => {
+    setBusy(`Adding “${f.title}”…`)
+    try {
+      const { id, saved } = await save(toDraft(f))
+      onAdded(id, f.title, saved)
+    } catch (e) {
+      setBusy(''); setError('Couldn’t save: ' + (e as Error).message)
+    }
+  }
+
+  /** Scanner keeps running: each new barcode is looked up and shelved, so a whole stack goes in quickly. */
+  const onScan = async (code: string) => {
+    if (seen.current.has(code)) return
+    seen.current.add(code)
+    navigator.vibrate?.(60)
+    const found = await lookupIsbn(code)
+    if (!found) { setScanned((l) => [{ code, title: code + ' (not found)', ok: false }, ...l]); return }
+    const { saved } = await save(toDraft(found))
+    saved.catch(() => setError(`Couldn’t save “${found.title}”.`))
+    setScanned((l) => [{ code, title: found.title, ok: true }, ...l])
+  }
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose()
@@ -49,7 +83,7 @@ export default function AddBookSheet({ uid, books, onClose, onAdded }: {
     setError(''); setBusy('Looking up ' + code + '…')
     const found = await lookupIsbn(code)
     setBusy('')
-    if (found) setDraft(toDraft(found))
+    if (found) autoAdd(found)
     else { setDraft({ ...blank(), isbn: code }); setError('We couldn’t find that ISBN online. Fill in the details and it’ll still go on your shelf.') }
   }
 
@@ -79,13 +113,7 @@ export default function AddBookSheet({ uid, books, onClose, onAdded }: {
             onSave={async (d) => {
               setBusy('Putting it on the shelf…')
               try {
-                const spineColor = await spineColorFromCover(d.coverUrl, d.title + d.author)
-                const fonts: Book['font'][] = ['serif', 'sans', 'condensed']
-                const { id, saved } = addBook(uid, {
-                  title: d.title.trim(), author: d.author.trim(), pages: Math.max(24, Math.min(3000, Number(d.pages) || 320)),
-                  format: d.format!, genre: d.genre, spineColor, textColor: inkFor(spineColor),
-                  font: fonts[d.title.length % 3], isbn: d.isbn, year: d.year, coverUrl: d.coverUrl, status: d.status,
-                })
+                const { id, saved } = await save(d)
                 onAdded(id, d.title, saved)
               } catch (e) {
                 setBusy('')
@@ -101,7 +129,17 @@ export default function AddBookSheet({ uid, books, onClose, onAdded }: {
               ))}
             </nav>
             <div className="sheet-body">
-              {tab === 'scan' && <Scanner onCode={byIsbn} />}
+              {tab === 'scan' && (
+                <>
+                  <Scanner onCode={onScan} />
+                  {scanned.length > 0 && (
+                    <ul className="scanned">
+                      {scanned.map((b) => <li key={b.code} className={b.ok ? '' : 'miss'}>{b.ok ? '✓ ' : '✗ '}{b.title}</li>)}
+                    </ul>
+                  )}
+                  {scanned.length > 0 && <button className="primary wide" type="button" onClick={onClose}>Done · {scanned.filter((b) => b.ok).length} added</button>}
+                </>
+              )}
               {tab === 'photo' && <PhotoPicker onCode={byIsbn} onNoCode={() => { setTab('search'); setError('No barcode in that photo. Search by the title on the cover instead.') }} />}
               {tab === 'isbn' && (
                 <form className="row" onSubmit={(e) => { e.preventDefault(); byIsbn(isbn) }}>
@@ -119,7 +157,7 @@ export default function AddBookSheet({ uid, books, onClose, onAdded }: {
                     <ul className="results">
                       {results.map((r) => (
                         <li key={r.key}>
-                          <button type="button" onClick={() => setDraft(toDraft(r))}>
+                          <button type="button" onClick={() => autoAdd(r)}>
                             {r.coverUrl ? <img src={r.coverUrl} alt="" loading="lazy" /> : <span className="nocover" />}
                             <span>
                               <strong>{r.title}</strong>
@@ -134,6 +172,7 @@ export default function AddBookSheet({ uid, books, onClose, onAdded }: {
               )}
               {busy && <p className="status">{busy}</p>}
               {error && <p className="error">{error}</p>}
+              <p className="meta-note">Shelf, size and spine colour are worked out for you. Tap the book afterwards to change anything.</p>
               <button type="button" className="link manual" onClick={() => { setDraft(blank()); setError('') }}>Add it by hand instead</button>
             </div>
           </>
@@ -210,7 +249,7 @@ function Scanner({ onCode }: { onCode: (isbn: string) => void }) {
         try {
           if (v.readyState >= 2) {
             const code = await findIsbn(v)
-            if (code && !stopped) { stopped = true; navigator.vibrate?.(60); latest.current(code); return }
+            if (code && !stopped) latest.current(code)
           }
         } catch { /* a frame that couldn't be read */ }
         timer = window.setTimeout(tick, 250)
@@ -225,7 +264,7 @@ function Scanner({ onCode }: { onCode: (isbn: string) => void }) {
       <div className="aim" />
       <p className="status">
         {state === 'starting' && 'Starting the camera…'}
-        {state === 'live' && 'Point at the barcode on the back cover.'}
+        {state === 'live' && 'Point at the barcode. Keep going book after book.'}
         {state === 'denied' && 'Camera blocked. Allow camera access for this site, or use Photo or ISBN.'}
         {state === 'none' && 'This browser can’t use the camera here. Use Photo or ISBN.'}
       </p>

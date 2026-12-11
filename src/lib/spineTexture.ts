@@ -2,16 +2,18 @@ import * as THREE from 'three'
 import { type Book, bookSize } from './books'
 
 const FONTS = {
-  sans: '700 {s}px Inter, system-ui, sans-serif',
-  serif: '400 {s}px "Libre Baskerville", Georgia, serif',
-  condensed: '600 {s}px Oswald, "Arial Narrow", sans-serif',
+  // Noto fonts cover Indian and other scripts on Android, Windows and Mac.
+  sans: '700 {s}px Inter, system-ui, "Noto Sans", "Nirmala UI", sans-serif',
+  serif: '400 {s}px "Libre Baskerville", Georgia, "Noto Serif", "Nirmala UI", serif',
+  condensed: '600 {s}px Oswald, "Arial Narrow", "Noto Sans", "Nirmala UI", sans-serif',
 }
 const PX_PER_INCH = 48
 const cache = new Map<string, THREE.CanvasTexture>()
 
 /** Draws a book's spine (title, author, shading, gilt bands) onto a canvas texture. */
 export function spineTexture(book: Book): THREE.CanvasTexture {
-  const hit = cache.get(book.id)
+  const key = [book.id, book.format, book.spineColor, book.textColor, book.title, book.author, book.pages].join('|')
+  const hit = cache.get(key)
   if (hit) return hit
   const { height, thickness } = bookSize(book)
   const w = Math.max(16, Math.round(thickness * PX_PER_INCH))
@@ -58,6 +60,6 @@ export function spineTexture(book: Book): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(c)
   tex.colorSpace = THREE.SRGBColorSpace
   tex.anisotropy = 4
-  cache.set(book.id, tex)
+  cache.set(key, tex)
   return tex
 }

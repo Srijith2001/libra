@@ -1,7 +1,10 @@
 import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth'
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ArrangePanel from './components/ArrangePanel'
 import BookCard from './components/BookCard'
+import ShelfSearch from './components/ShelfSearch'
+import ViewControls from './components/ViewControls'
+import type { CameraApi } from './scene/LibraryScene'
 import { type Book, SAMPLE_BOOKS } from './lib/books'
 import { auth, firebaseReady, googleProvider } from './lib/firebase'
 import { removeBook, saveOrder, updateBook, watchBooks } from './lib/library'
@@ -20,7 +23,9 @@ export default function App() {
   const [authReady, setAuthReady] = useState(!auth)
   const [myBooks, setMyBooks] = useState<Book[] | null>(null)
   const [selectedId, setSelectedId] = useState<string | null>(null)
-  const [focus, setFocus] = useState<{ id: string; key: number } | null>(null)
+  const [focus, setFocus] = useState<{ id: string; key: number; zoom?: boolean } | null>(null)
+  const cameraApi = useRef<CameraApi | null>(null)
+  const searchRef = useRef<HTMLInputElement>(null)
   const [panel, setPanel] = useState<'add' | 'arrange' | null>(null)
   const [arrangement, setArrangement] = useState<Arrangement>(loadArrangement)
   const [toast, setToast] = useState('')
@@ -52,11 +57,31 @@ export default function App() {
   }
 
   const select = useCallback((b: Book) => { setSelectedId(b.id); setPanel(null); setFocus({ id: b.id, key: Date.now() }) }, [])
+  const findOnShelf = useCallback((b: Book) => { setSelectedId(b.id); setPanel(null); setFocus({ id: b.id, key: Date.now(), zoom: true }) }, [])
+
+  // Keyboard: arrows turn, + and − zoom, 0 recentres, / searches.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement
+      if (panel === 'add' || t.closest('input, textarea, select')) return
+      const api = cameraApi.current
+      const k: Record<string, () => void> = {
+        ArrowLeft: () => api?.turn(Math.PI / 7.5, 0), ArrowRight: () => api?.turn(-Math.PI / 7.5, 0),
+        ArrowUp: () => api?.turn(0, 0.22), ArrowDown: () => api?.turn(0, -0.22),
+        '+': () => api?.zoom(0.8), '=': () => api?.zoom(0.8), '-': () => api?.zoom(1.25), '0': () => api?.recenter(),
+        '/': () => searchRef.current?.focus(), Escape: () => { setSelectedId(null); setPanel(null) },
+      }
+      if (k[e.key]) { e.preventDefault(); k[e.key]() }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [panel])
+
   const onAdded = useCallback((id: string, title: string, saved: Promise<void>) => {
     saved.catch((e) => setToast(`Couldn’t save “${title}”: ${e.message}`))
     setPanel(null)
     setSelectedId(id)
-    setFocus({ id, key: Date.now() })
+    setFocus({ id, key: Date.now(), zoom: true })
     setToast(`“${title}” is on your shelf`)
   }, [])
 
@@ -89,19 +114,21 @@ export default function App() {
   return (
     <div className="app">
       <Suspense fallback={<div className="loading">Opening the library…</div>}>
-        <LibraryScene books={books} arrangement={arrangement} selectedId={selectedId ?? undefined} focusId={focus}
+        <LibraryScene apiRef={cameraApi} books={books} arrangement={arrangement} selectedId={selectedId ?? undefined} focusId={focus}
           onSelect={select} onMiss={() => setSelectedId(null)} />
       </Suspense>
       <header className="hud-top">
         <h1>{user ? 'My Library' : 'Libra'}</h1>
         <p>{showingSamples ? 'Sample shelves · ' : ''}{books.length} book{books.length === 1 ? '' : 's'} · {genres} genre{genres === 1 ? '' : 's'}</p>
       </header>
+      <ShelfSearch books={books} onPick={findOnShelf} inputRef={searchRef} />
+      {!selected && !panel && <ViewControls api={cameraApi} />}
       {firebaseReady && auth && authReady && (
         <button className="account" type="button" onClick={() => (user ? signOut(auth!) : signIn())}>
           {user ? 'Sign out' : 'Sign in'}
         </button>
       )}
-      {!selected && !panel && <p className="hint">Drag to look around · Scroll or pinch to zoom · Tap a book</p>}
+      {!selected && !panel && <p className="hint">Drag or use the arrows to look around · Pinch to zoom · Tap a book</p>}
       <footer className="hud-bottom">
         <button className="ghost" type="button" onClick={() => { setPanel(panel === 'arrange' ? null : 'arrange'); setSelectedId(null) }}>Arrange</button>
         <button className="primary" type="button" onClick={() => { setSelectedId(null); setPanel('add') }}>+ Add book</button>
