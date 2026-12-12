@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { type Book, type Format, FORMAT_LABEL, GENRES, type ReadStatus } from '../lib/books'
 import { findIsbn } from '../lib/barcode'
 import { normalizeIsbn } from '../lib/isbn'
+import { isNative, nativeScanIsbn } from '../lib/native'
 import { addBook } from '../lib/library'
 import { type Found, lookupIsbn, searchBooks } from '../lib/lookup'
 import { inkFor, spineColorFromCover } from '../lib/spineColor'
@@ -131,7 +132,7 @@ export default function AddBookSheet({ uid, books, onClose, onAdded }: {
             <div className="sheet-body">
               {tab === 'scan' && (
                 <>
-                  <Scanner onCode={onScan} />
+                  {isNative ? <NativeScanner onCode={onScan} count={scanned.filter((b) => b.ok).length} /> : <Scanner onCode={onScan} />}
                   {scanned.length > 0 && (
                     <ul className="scanned">
                       {scanned.map((b) => <li key={b.code} className={b.ok ? '' : 'miss'}>{b.ok ? '✓ ' : '✗ '}{b.title}</li>)}
@@ -296,6 +297,31 @@ function PhotoPicker({ onCode, onNoCode }: { onCode: (isbn: string) => void; onN
         }} />
       </label>
       {busy && <p className="status">Reading the barcode…</p>}
+    </div>
+  )
+}
+
+/** In the Android app: Google's full-screen scanner, reopened after each book until you back out. */
+function NativeScanner({ onCode, count }: { onCode: (isbn: string) => Promise<void>; count: number }) {
+  const [running, setRunning] = useState(false)
+  const run = async () => {
+    setRunning(true)
+    try {
+      for (;;) {
+        const code = await nativeScanIsbn()
+        if (!code) break
+        await onCode(code)
+      }
+    } finally {
+      setRunning(false)
+    }
+  }
+  const started = useRef(false)
+  useEffect(() => { if (!started.current) { started.current = true; run() } }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="native-scan">
+      <p className="status">{running ? 'Scanning… each book is shelved as soon as its barcode is read.' : count ? 'Scan more, or tap Done.' : 'Point the camera at the barcode on the back cover.'}</p>
+      <button className="primary wide" type="button" disabled={running} onClick={run}>{count ? 'Scan more books' : 'Start scanning'}</button>
     </div>
   )
 }

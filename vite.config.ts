@@ -8,6 +8,7 @@ export default defineConfig({
     react(),
     VitePWA({
       registerType: 'autoUpdate',
+      injectRegister: null, // registered in main.tsx, only on the website
       includeAssets: ['favicon.svg'],
       workbox: {
         // The barcode reader (about 1 MB) is only fetched when someone scans, then kept for offline use.

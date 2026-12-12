@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Libra</string>
+    <string name="title_activity_main">Libra</string>
+    <string name="package_name">com.srijith2001.libra</string>
+    <string name="custom_url_scheme">com.srijith2001.libra</string>
+</resources>

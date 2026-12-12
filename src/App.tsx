@@ -1,4 +1,4 @@
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth'
+import { onAuthStateChanged, type User } from 'firebase/auth'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import ArrangePanel from './components/ArrangePanel'
 import BookCard from './components/BookCard'
@@ -7,6 +7,7 @@ import ViewControls from './components/ViewControls'
 import type { CameraApi } from './scene/LibraryScene'
 import { type Book, SAMPLE_BOOKS } from './lib/books'
 import { auth, firebaseReady, googleProvider } from './lib/firebase'
+import { onBackButton, signInWithGoogle, signOutEverywhere } from './lib/native'
 import { removeBook, saveOrder, updateBook, watchBooks } from './lib/library'
 import { type Arrangement, arrangeBooks, DEFAULT_ARRANGEMENT } from './scene/layout'
 
@@ -50,9 +51,9 @@ export default function App() {
 
   const signIn = async () => {
     if (!auth) return
-    try { await signInWithPopup(auth, googleProvider) } catch (e) {
+    try { await signInWithGoogle(auth, googleProvider) } catch (e) {
       const code = (e as { code?: string }).code
-      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request') setToast('Sign-in failed: ' + (e as Error).message)
+      if (code !== 'auth/popup-closed-by-user' && code !== 'auth/cancelled-popup-request' && !/cancel/i.test((e as Error).message)) setToast('Sign-in failed: ' + (e as Error).message)
     }
   }
 
@@ -76,6 +77,20 @@ export default function App() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [panel])
+
+  // Android back button: close the open card or sheet first.
+  const openRef = useRef({ panel, selectedId })
+  openRef.current = { panel, selectedId }
+  useEffect(() => {
+    let off = () => {}
+    onBackButton(() => {
+      const o = openRef.current
+      if (o.panel) { setPanel(null); return true }
+      if (o.selectedId) { setSelectedId(null); return true }
+      return false
+    }).then((f) => { off = f })
+    return () => off()
+  }, [])
 
   const onAdded = useCallback((id: string, title: string, saved: Promise<void>) => {
     saved.catch((e) => setToast(`Couldn’t save “${title}”: ${e.message}`))
@@ -124,7 +139,7 @@ export default function App() {
       <ShelfSearch books={books} onPick={findOnShelf} inputRef={searchRef} />
       {!selected && !panel && <ViewControls api={cameraApi} />}
       {firebaseReady && auth && authReady && (
-        <button className="account" type="button" onClick={() => (user ? signOut(auth!) : signIn())}>
+        <button className="account" type="button" onClick={() => (user ? signOutEverywhere(auth!) : signIn())}>
           {user ? 'Sign out' : 'Sign in'}
         </button>
       )}

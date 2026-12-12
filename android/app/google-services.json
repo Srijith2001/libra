@@ -1,0 +1,26 @@
+{
+  "project_info": {
+    "project_number": "719684463751",
+    "project_id": "libra-7d27e",
+    "storage_bucket": "libra-7d27e.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:719684463751:android:7854b005245c2f7ff1dc22",
+        "android_client_info": { "package_name": "com.srijith2001.libra" }
+      },
+      "oauth_client": [
+        { "client_id": "719684463751-9qp279qacc1pr9ohncldurqjpvp4jmdu.apps.googleusercontent.com", "client_type": 3 }
+      ],
+      "api_key": [ { "current_key": "AIzaSyDJs2BC_b-IBYy1pPBPzcyyBjUrXy8yWxY" } ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            { "client_id": "719684463751-9qp279qacc1pr9ohncldurqjpvp4jmdu.apps.googleusercontent.com", "client_type": 3 }
+          ]
+        }
+      }
+    }
+  ]
+}
